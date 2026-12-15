@@ -1,6 +1,6 @@
 """Fabrique les tuiles « hiver » des 2 Alpes à partir de la photo aérienne IGN (été) + relief Mapterhorn + forêts OSM.
 Neige posée là où elle tient vraiment : selon l'altitude, pas sur les parois raides, givre léger sur les forêts.
-Usage : fabriquer-hiver.py <dossier_sortie> <z> <x0> <y0> <x1> <y1>   (bornes de tuiles incluses)"""
+Usage : fabriquer-hiver.py <dossier_sortie> <z> <x0> <y0> <x1> <y1> [forets.js]   (bornes de tuiles incluses ; forêts par défaut : alpes-forets.js)"""
 import io, json, math, os, sys, time, urllib.request
 import numpy as np
 from PIL import Image, ImageDraw
@@ -46,9 +46,10 @@ def flou(a, r):
         a = (np.take(c, range(2 * r + 1, c.shape[ax]), axis=ax) - np.take(c, range(0, c.shape[ax] - 2 * r - 1), axis=ax)) / (2 * r + 1)
     return a
 
-FORETS = json.loads(open(sys.argv[7] if len(sys.argv) > 7 else '/Users/melo/Documents/diouf/alpes-forets.js').read().split('=', 1)[1].rstrip().rstrip(';'))['features']
+FORETS = json.loads(open(sys.argv[7] if len(sys.argv) > 7 else os.path.join(os.path.dirname(os.path.abspath(__file__)), 'alpes-forets.js')).read().split('=', 1)[1].rstrip().rstrip(';'))['features']
 BOITES = [(min(p[0] for p in f['geometry']['coordinates'][0]), min(p[1] for p in f['geometry']['coordinates'][0]),
            max(p[0] for p in f['geometry']['coordinates'][0]), max(p[1] for p in f['geometry']['coordinates'][0])) for f in FORETS]
+ZONE_FORETS = (min(b[0] for b in BOITES), min(b[1] for b in BOITES), max(b[2] for b in BOITES), max(b[3] for b in BOITES))
 
 def lonlat(z, x, y):
     n = 2 ** z
@@ -67,7 +68,12 @@ def foret(z, x, y):
         for h in anneaux[1:]: d.polygon([px(*p) for p in h], fill=0)
     return np.asarray(m, dtype=np.float32) / 255
 
+# Aux petits zooms, un pixel de relief couvre 100 m ou plus : les pentes paraissent plus douces et les versants entiers
+# passent à l'ombre. On compense pour que ces tuiles ressemblent aux tuiles détaillées réduites (pas de limite visible).
+GROSSIER = {'zmax': 11, 'pente': (28, 44), 'contraste': 0.45, 'clair': 0.0}
+
 def tuile(z, x, y):
+    g = z <= GROSSIER['zmax']
     rgb = photo(z, x, y)
     e512, ox, oy = altitude(z, x, y)
     lat = lonlat(z, x, y + 0.5)[1]
@@ -84,13 +90,21 @@ def tuile(z, x, y):
     soleil = np.clip((nx * math.sin(az) * math.cos(ha) + ny * math.cos(az) * math.cos(ha) + nz * math.sin(ha)) / norme, 0, 1)
     lum = rgb @ np.array([0.299, 0.587, 0.114], dtype=np.float32)
     # Forêt = zone forestière OSM ET pixels sombres sur la photo (les polygones OSM débordent souvent sur les prairies)
-    bois = flou(foret(z, x, y), 2) * (1 - lisse(0.2, 0.36, flou(lum, 2)))
+    sombre = 1 - lisse(0.2, 0.36, flou(lum, 2))
+    bois = flou(foret(z, x, y), 2) * sombre
+    # Hors de la zone couverte par les forêts OSM : on reconnaît les forêts sur la photo (sombre et verte)
+    w, n = lonlat(z, x, y); e_, s_ = lonlat(z, x + 1, y + 1)
+    if w < ZONE_FORETS[0] or s_ < ZONE_FORETS[1] or e_ > ZONE_FORETS[2] or n > ZONE_FORETS[3]:
+        vert = lisse(0.0, 0.04, flou(rgb[..., 1] - (rgb[..., 0] + rgb[..., 2]) / 2, 2))
+        bois = np.maximum(bois, sombre * vert)
     # Où la neige tient : plus on monte, plus il y en a ; rien sur les parois raides ; un peu sur les sapins
-    neige = lisse(950, 1500, e) * (1 - lisse(36, 52, pente))
+    neige = lisse(950, 1500, e) * (1 - lisse(*(GROSSIER['pente'] if g else (36, 52)), pente))
     neige *= 1 - 0.72 * bois
     neige = np.clip(neige * (0.85 + 0.3 * lisse(0.25, 0.6, lum)), 0, 1)   # les zones claires (prairies, pistes) blanchissent plus vite
     # Couleur de la neige : blanche au soleil, gris froid léger à l'ombre, avec un peu du détail de la photo
-    eclair = np.clip(soleil * 1.35, 0, 1)[..., None]
+    eclair = np.clip(soleil * 1.35, 0, 1)
+    if g: eclair = np.clip(eclair.mean() + (eclair - eclair.mean()) * GROSSIER['contraste'] + GROSSIER['clair'], 0, 1)
+    eclair = eclair[..., None]
     ombre_c, soleil_c = np.array([0.72, 0.76, 0.82], np.float32), np.array([0.995, 0.995, 1.0], np.float32)
     blanc = ombre_c + (soleil_c - ombre_c) * eclair
     blanc *= (0.93 + 0.07 * np.clip(lum / max(lum.mean(), 1e-3), 0, 1.6))[..., None]
@@ -127,5 +141,5 @@ if __name__ == '__main__':
     with ThreadPoolExecutor(20) as ex:
         n = sum(ex.map(faire, [(x, y) for x in range(x0, x1 + 1) for y in range(y0, y1 + 1)]))
     print('tuiles faites :', n)
-    for zz in range(z, 11, -1): pyramide(sortie, zz)
-    print('niveaux réduits jusqu’à 11')
+    for zz in range(z, 8, -1): pyramide(sortie, zz)
+    print('niveaux réduits jusqu’à 8')
