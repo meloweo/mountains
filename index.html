@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Les 2 Alpes — sommets</title>
-<link rel="stylesheet" href="https://unpkg.com/maplibre-gl@5/dist/maplibre-gl.css">
-<script src="https://unpkg.com/maplibre-gl@5/dist/maplibre-gl.js"></script>
+<link rel="stylesheet" href="https://unpkg.com/maplibre-gl@5.24.2/dist/maplibre-gl.css">
+<script src="https://unpkg.com/maplibre-gl@5.24.2/dist/maplibre-gl.js"></script>
 <script src="alpes-donnees.js"></script>
 <script src="itineraires.js"></script>
 <script src="refuges.js"></script>
@@ -257,7 +257,7 @@ map.getCanvasContainer().addEventListener('wheel', e => {
 }, { passive: false, capture: true });
 // Ouverte directement depuis le disque, la page ne peut pas lire les images d'hiver : on le dit au lieu d'afficher du blanc
 if (location.protocol === 'file:') {
-  const m = Object.assign(document.createElement('div'), { className: 'verre', textContent: 'Ouvre la carte via http://localhost:8000/maquette-v2.html : depuis le fichier, les images d’hiver ne peuvent pas se charger.' });
+  const m = Object.assign(document.createElement('div'), { className: 'verre', textContent: 'Ouvre la carte via http://localhost:8000/ : depuis le fichier, les images d’hiver ne peuvent pas se charger.' });
   m.style.cssText = 'position:fixed;top:16px;left:50%;transform:translateX(-50%);padding:12px 18px;z-index:5;max-width:520px;font-weight:600';
   document.body.append(m);
 }
@@ -265,9 +265,11 @@ $('gauche').onclick = () => map.easeTo({ bearing: map.getBearing() - 45, duratio
 $('droite').onclick = () => map.easeTo({ bearing: map.getBearing() + 45, duration: 500 });
 
 // ——— Saisons : été = photo aérienne IGN ; hiver = la même vue enneigée de façon réaliste (tuiles préparées à l'avance) ———
-let saison = [10, 11, 0, 1, 2, 3].includes(new Date().getMonth()) ? 'hiver' : 'ete';
-let fondCarte = 'photo';
+// Depuis le fichier, les tuiles d'hiver ne se chargent pas : on démarre en été
+let saison = location.protocol !== 'file:' && [10, 11, 0, 1, 2, 3].includes(new Date().getMonth()) ? 'hiver' : 'ete';
+let fondCarte = 'photo', styleCharge = false;
 function appliquerSaison() {
+  if (!styleCharge) return;   // trop tôt : le style.load l'appellera
   const h = saison === 'hiver';
   const ign = fondCarte === 'ign', vis = (id, oui) => map.setLayoutProperty(id, 'visibility', oui ? 'visible' : 'none');
   vis('photo', !ign && !h);
@@ -286,7 +288,7 @@ function appliquerSaison() {
   if (en3d) { map.terrain?.tileManager?.freeRtt?.(); map.triggerRepaint(); }
   document.querySelectorAll('[data-saison]').forEach(b => b.setAttribute('aria-pressed', b.dataset.saison === saison));
 }
-document.querySelectorAll('[data-saison]').forEach(b => b.onclick = () => { saison = b.dataset.saison; appliquerSaison(); if ($('panneau').classList.contains('ouvert')) afficherVoies($('nom').textContent); });
+document.querySelectorAll('[data-saison]').forEach(b => b.onclick = () => { saison = b.dataset.saison; appliquerSaison(); if ($('panneau').classList.contains('ouvert')) { afficherVoies($('nom').textContent); montrerTrace(null); } });
 map.once('style.load', () => {
   // Icônes des refuges dessinées ici (pas de fichier image) : maison rose, pleine ou vide
   for (const [nom, plein] of [['refuge', true], ['cabane', false]]) {
@@ -297,6 +299,7 @@ map.once('style.load', () => {
     g.fillStyle = plein ? '#fff' : '#c8287f'; g.fillRect(18, 28, 8, 12);
     map.addImage(nom, g.getImageData(0, 0, 44, 44), { pixelRatio: 2 });
   }
+  styleCharge = true;
   appliquerSaison();
 });
 $('voir-refuges').onchange = appliquerSaison;
@@ -479,7 +482,8 @@ async function remplir(f) {
   if (n !== demande) return;
   $('texte').textContent = texte;
   if (image) {
-    $('photo').style.backgroundImage = `url("${encodeURI(decodeURI(image.url))}")`;
+    let url = image.url; try { url = encodeURI(decodeURI(url)); } catch { /* URL mal formée : on la garde telle quelle */ }
+    $('photo').style.backgroundImage = `url("${url.replace(/"/g, '%22')}")`;
     $('credit').replaceChildren(Object.assign(document.createElement('a'), { href: image.lien, target: '_blank', rel: 'noopener', textContent: image.credit }));
   } else $('photo').classList.add('vide');
 }
