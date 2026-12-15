@@ -10,6 +10,7 @@
 <script src="itineraires.js"></script>
 <script src="refuges.js"></script>
 <script src="sentiers.js"></script>
+<script src="photos-sommets.js"></script>
 <script src="relief-corrige/liste.js"></script>
 <style>
   :root { --encre: #12284a; --doux: #5d6f88; --accent: #2a5d9f; --verre: rgba(255,255,255,.86); --ligne: rgba(18,40,74,.08); }
@@ -167,6 +168,24 @@ const STATION = [6.122, 45.008], EXAG = 1.15;
 const relief = { type: 'raster-dem', encoding: 'terrarium', tileSize: 512, maxzoom: 14,
                  tiles: ['https://tiles.mapterhorn.com/{z}/{x}/{y}.webp'], attribution: '© Mapterhorn' };
 
+// Brume en anneaux (2D seulement) : transparente au centre, elle voile doucement les bords de la zone, opaque au-delà de 23 km.
+// Chaque anneau = grand carré percé d'un trou arrondi ; leurs opacités s'additionnent pour suivre une courbe douce.
+function brume() {
+  const c = [6.135, 45.0], kx = 78.7, ky = 111.1;          // km par degré à 45° N
+  const debut = 13, fin = 23, N = 40, p = 4;              // rayons en km ; p : coins arrondis (superellipse)
+  const trou = r => { const t = []; for (let k = 96; k >= 0; k--) { const a = 2 * Math.PI * k / 96, x = Math.cos(a), y = Math.sin(a);
+    t.push([c[0] + Math.sign(x) * Math.abs(x) ** (2 / p) * r / kx, c[1] + Math.sign(y) * Math.abs(y) ** (2 / p) * r / ky]); } return t; };
+  const L = 3, dehors = [[c[0] - L, c[1] - L], [c[0] + L, c[1] - L], [c[0] + L, c[1] + L], [c[0] - L, c[1] + L], [c[0] - L, c[1] - L]];
+  const features = []; let avant = 0;
+  for (let i = 1; i <= N; i++) {
+    const u = i / N, cible = i === N ? 1 : lisse(u) ** 1.2, o = 1 - (1 - cible) / (1 - avant); avant = cible;
+    features.push({ type: 'Feature', properties: { o }, geometry: { type: 'Polygon', coordinates: [dehors, trou(debut + (fin - debut) * (i - 1) / (N - 1))] } });
+  }
+  return { type: 'FeatureCollection', features };
+}
+
+const TUILES_HIVER = new URL('tuiles-hiver/{z}/{x}/{y}.jpg', location.href).href.replace(/%7B/g, '{').replace(/%7D/g, '}');
+
 const map = new maplibregl.Map({
   // Tuiles de relief où Mapterhorn a un faux pic (ex. pilier de 500 m près de la Coche) : on sert notre copie corrigée (corriger-relief.py).
   transformRequest: url => {
@@ -174,13 +193,13 @@ const map = new maplibregl.Map({
     if (m && RELIEF_CORRIGE.has(m[1])) return { url: new URL(`relief-corrige/${m[1]}.png`, location.href).href };
   },
   container: 'carte', ...DEPART, minZoom: 11, maxZoom: 17, maxPitch: 85,
-  maxBounds: [[5.93, 44.86], [6.34, 45.14]],   // uniquement les 2 Alpes
+  maxBounds: [[5.9, 44.84], [6.37, 45.16]],   // la zone des 2 Alpes ; en 3D, on voit quand même les montagnes au loin
   attributionControl: { compact: true },
   style: {
     version: 8,
     transition: { duration: 0, delay: 0 },
     glyphs: 'https://demotiles.maplibre.org/font/{fontstack}/{range}.pbf',
-    sky: { 'sky-color': '#d4e6f6', 'horizon-color': '#eef5fc', 'fog-color': '#e4eef8', 'sky-horizon-blend': 0.85, 'horizon-fog-blend': 0.65, 'fog-ground-blend': 0.55 },   // bleu pastel, légèrement voilé
+    sky: { 'sky-color': '#d4e6f6', 'horizon-color': '#e9f0f7', 'fog-color': '#e9f0f7', 'sky-horizon-blend': 0.85, 'horizon-fog-blend': 0.5, 'fog-ground-blend': 0.5 },   // bleu pastel, légèrement voilé
     sources: {
       photo: { type: 'raster', tileSize: 256, maxzoom: 18, attribution: 'Photos © IGN',
                tiles: ['https://data.geopf.fr/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER=ORTHOIMAGERY.ORTHOPHOTOS&STYLE=normal&TILEMATRIXSET=PM&FORMAT=image/jpeg&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}'] },
@@ -191,15 +210,22 @@ const map = new maplibregl.Map({
       ign: { type: 'raster', tileSize: 256, maxzoom: 18, attribution: 'Carte © IGN',
              tiles: ['https://data.geopf.fr/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER=GEOGRAPHICALGRIDSYSTEMS.PLANIGNV2&STYLE=normal&TILEMATRIXSET=PM&FORMAT=image/png&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}'] },
       // Hiver : tuiles préparées à l'avance (fabriquer-hiver.py) à partir de la photo IGN, du relief et des forêts OSM
-      hiver: { type: 'raster', tileSize: 256, minzoom: 11, maxzoom: 15, bounds: [5.9, 44.84, 6.37, 45.16], tiles: [new URL('tuiles-hiver/{z}/{x}/{y}.jpg', location.href).href.replace(/%7B/g, '{').replace(/%7D/g, '}')],
+      // hiver : toute la région jusqu'au zoom 13 (agrandie au-delà) ; hiver-detail : la station en fin, par-dessus
+      hiver: { type: 'raster', tileSize: 256, minzoom: 10, maxzoom: 13, bounds: [5.4492, 44.5278, 6.8555, 45.4601], tiles: [TUILES_HIVER],
                attribution: 'Hiver calculé d’après photos © IGN, relief © Mapterhorn, forêts © OpenStreetMap' },
+      'hiver-detail': { type: 'raster', tileSize: 256, minzoom: 14, maxzoom: 15, bounds: [5.9002, 44.833, 6.3716, 45.166], tiles: [TUILES_HIVER] },
+      // hiver-loin : les Alpes jusqu'à ~150 km (Mont Blanc, Suisse), très peu détaillées, pour l'horizon en 3D
+      'hiver-loin': { type: 'raster', tileSize: 256, minzoom: 8, maxzoom: 10, bounds: [3.8672, 42.8115, 8.4375, 47.0402], tiles: [TUILES_HIVER] },
       sommets: { type: 'geojson', data: SOMMETS, attribution: 'Sommets © OpenStreetMap' },
-      voie: { type: 'geojson', data: { type: 'FeatureCollection', features: [] }, attribution: 'Itinéraires © Camptocamp (CC BY-SA)' }
+      voie: { type: 'geojson', data: { type: 'FeatureCollection', features: [] }, attribution: 'Itinéraires © Camptocamp (CC BY-SA)' },
+      brume: { type: 'geojson', data: brume() }
     },
     layers: [
       { id: 'fond', type: 'background', paint: { 'background-color': '#eef0f1' } },
       { id: 'photo', type: 'raster', source: 'photo', paint: { 'raster-fade-duration': 150 } },
+      { id: 'hiver-loin', type: 'raster', source: 'hiver-loin', layout: { visibility: 'none' }, paint: { 'raster-fade-duration': 150 } },
       { id: 'hiver', type: 'raster', source: 'hiver', layout: { visibility: 'none' }, paint: { 'raster-fade-duration': 150 } },
+      { id: 'hiver-detail', type: 'raster', source: 'hiver-detail', layout: { visibility: 'none' }, paint: { 'raster-fade-duration': 150 } },
       { id: 'ign', type: 'raster', source: 'ign', layout: { visibility: 'none' }, paint: { 'raster-fade-duration': 150, 'raster-saturation': 0.25, 'raster-contrast': 0.08 } },
       { id: 'ign-ombre', type: 'hillshade', source: 'relief', layout: { visibility: 'none' }, paint: {
           'hillshade-method': 'igor', 'hillshade-exaggeration': 0.3, 'hillshade-shadow-color': '#6b6255', 'hillshade-highlight-color': 'rgba(255,255,255,0.25)', 'hillshade-accent-color': 'rgba(0,0,0,0)' } },
@@ -209,6 +235,8 @@ const map = new maplibregl.Map({
       { id: 'relief-ombre', type: 'hillshade', source: 'relief', paint: {
           'hillshade-method': 'multidirectional', 'hillshade-exaggeration': 0.25,
           'hillshade-shadow-color': '#4a4d50', 'hillshade-highlight-color': 'rgba(255,255,255,0)', 'hillshade-accent-color': 'rgba(0,0,0,0)' } },
+      // Brume : fond le bout de la carte au lieu d'un bord coupé quand on dézoome ou qu'on regarde au loin
+      { id: 'brume', type: 'fill', source: 'brume', paint: { 'fill-color': '#e9f0f7', 'fill-opacity': ['get', 'o'], 'fill-antialias': false } },
       { id: 'voie-fond', type: 'line', source: 'voie', layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': '#fff', 'line-width': 7, 'line-opacity': 0.9 } },
       { id: 'voie', type: 'line', source: 'voie', layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': '#d3412f', 'line-width': 3.5, 'line-dasharray': [2, 1.2] } },
       { id: 'etiquettes', type: 'symbol', source: 'sommets', layout: {
@@ -235,6 +263,10 @@ let en3d = false;
 function vue3d(actif, deplacer = true) {
   en3d = actif;
   map.setTerrain(actif ? { source: 'relief', exaggeration: EXAG } : null);
+  // En 3D, la brume posée au sol écraserait les montagnes lointaines en plaque blanche :
+  // on la remplace par la brume de profondeur du ciel, qui éclaircit les chaînes une à une jusqu'à l'horizon
+  if (map.getLayer('brume')) map.setLayoutProperty('brume', 'visibility', actif ? 'none' : 'visible');
+  if (map.getStyle()?.sky) map.setSky({ ...map.getStyle().sky, 'fog-ground-blend': actif ? 0.4 : 0.5, 'horizon-fog-blend': actif ? 0.6 : 0.5 });
   if (deplacer) map.easeTo({ pitch: actif ? 62 : 0, duration: reduit ? 0 : 900 });
   document.querySelectorAll('[data-vue]').forEach(b => b.setAttribute('aria-pressed', (b.dataset.vue === '3d') === actif));
 }
@@ -274,6 +306,8 @@ function appliquerSaison() {
   const ign = fondCarte === 'ign', vis = (id, oui) => map.setLayoutProperty(id, 'visibility', oui ? 'visible' : 'none');
   vis('photo', !ign && !h);
   vis('hiver', !ign && h);
+  vis('hiver-detail', !ign && h);
+  vis('hiver-loin', !ign && h);
   vis('ign', ign);
   vis('relief-ombre', !ign && !h);   // les tuiles d'hiver et la carte IGN ont déjà leur propre ombrage
   vis('etiquettes', !ign);
@@ -283,7 +317,10 @@ function appliquerSaison() {
   vis('refuges', $('voir-refuges').checked);
   document.querySelectorAll('[data-fond]').forEach(b => b.setAttribute('aria-pressed', b.dataset.fond === fondCarte));
   map.setPaintProperty('photo', 'raster-saturation', 0.1);
-  map.setPaintProperty('fond', 'background-color', h ? '#f2f4f7' : '#eef0f1');
+  const brumeCouleur = h ? '#eef2f7' : '#e9f0f7';
+  map.setPaintProperty('fond', 'background-color', brumeCouleur);
+  map.setPaintProperty('brume', 'fill-color', brumeCouleur);
+  map.setSky({ ...map.getStyle().sky, 'fog-color': brumeCouleur, 'horizon-color': brumeCouleur });
   // shortcut: API interne de MapLibre pour vider le cache 3D au changement de saison ; à revoir si MapLibre change
   if (en3d) { map.terrain?.tileManager?.freeRtt?.(); map.triggerRepaint(); }
   document.querySelectorAll('[data-saison]').forEach(b => b.setAttribute('aria-pressed', b.dataset.saison === saison));
@@ -395,15 +432,6 @@ $('champ').addEventListener('change', e => {
 
 // ——— Panneau : texte Wikipédia, photo Wikipédia ou Wikimedia Commons ———
 async function json(url) { const r = await fetch(url); if (!r.ok) throw new Error(r.status); return r.json(); }
-async function photoCommons(nom, lon, lat) {
-  const q = new URLSearchParams({ action: 'query', format: 'json', origin: '*', generator: 'search', gsrnamespace: 6, gsrlimit: 20,
-    gsrsearch: `"${nom}" filetype:bitmap`, prop: 'imageinfo|coordinates', iiprop: 'url|extmetadata', iiurlwidth: 960 });
-  const pages = Object.values((await json('https://commons.wikimedia.org/w/api.php?' + q)).query?.pages ?? {});
-  const mots = nom.toLowerCase().split(/[\s'-]+/).filter(m => m.length > 2 && !['les', 'des', 'del', 'pic', 'col'].includes(m));
-  const km = c => Math.hypot((c.lon - lon) * 78.7, (c.lat - lat) * 111.1);
-  return pages.filter(p => p.coordinates && km(p.coordinates[0]) < 12 && mots.every(m => p.title.toLowerCase().includes(m)))
-              .sort((a, b) => km(a.coordinates[0]) - km(b.coordinates[0]))[0];
-}
 // ——— Itinéraires : vraies données (itineraires.js), une carte par voie ; cliquer montre le tracé sur la montagne ———
 const STATION_ALT = 1650;
 const COULEURS = { F: '#2a7bbf', 'PD-': '#c2562c', PD: '#c2562c', 'PD+': '#c2562c', 'AD-': '#8e2f3a', AD: '#8e2f3a', 'AD+': '#8e2f3a', T3: '#3f8f5a', T4: '#c48a14' };
@@ -464,28 +492,27 @@ async function remplir(f) {
   $('texte').textContent = 'Chargement…'; $('lien').hidden = true; $('credit').replaceChildren();
   $('photo').style.backgroundImage = ''; $('photo').classList.remove('vide');
   $('panneau').classList.add('ouvert');
-  let texte = 'Pas encore de description pour ce sommet.', image = null;
+  // Photo choisie à l'avance (photos-sommets.js) : s'affiche tout de suite, sans attendre Wikipédia
+  let texte = 'Pas encore de description pour ce sommet.', image = PHOTOS[nom] ?? null;
+  if (image) montrerPhoto(image);
   try {
     if (wiki) {
       const [l, t] = wiki.split(':'); const s = await json(`https://${l}.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(t)}`);
       texte = s.extract || texte; // Wikimedia n'accepte que des largeurs de vignette standard (960 px) et n'agrandit pas au-delà de l'original
       const o = s.originalimage, url = o && (o.width > 960 ? s.thumbnail.source.replace(/\/\d+px-/, '/960px-') : o.source);
-      image = url && { url, credit: 'Photo · Wikipédia', lien: s.content_urls.desktop.page };
+      if (!image && url) image = { url, credit: 'Photo · Wikipédia', lien: s.content_urls.desktop.page };
       Object.assign($('lien'), { href: s.content_urls.desktop.page, hidden: false });
-    }
-    if (!image) {
-      const p = await photoCommons(nom, lon, lat), i = p?.imageinfo?.[0];
-      if (i) image = { url: i.thumburl, lien: i.descriptionurl,
-        credit: ['Photo', (i.extmetadata?.Artist?.value ?? '').replace(/<[^>]+>/g, '').trim(), i.extmetadata?.LicenseShortName?.value].filter(Boolean).join(' · ') };
     }
   } catch { /* hors ligne ou API indisponible : on garde les textes par défaut */ }
   if (n !== demande) return;
   $('texte').textContent = texte;
-  if (image) {
-    let url = image.url; try { url = encodeURI(decodeURI(url)); } catch { /* URL mal formée : on la garde telle quelle */ }
-    $('photo').style.backgroundImage = `url("${url.replace(/"/g, '%22')}")`;
-    $('credit').replaceChildren(Object.assign(document.createElement('a'), { href: image.lien, target: '_blank', rel: 'noopener', textContent: image.credit }));
-  } else $('photo').classList.add('vide');
+  if (image) montrerPhoto(image); else $('photo').classList.add('vide');
+}
+function montrerPhoto(image) {
+  let url = image.url; try { url = encodeURI(decodeURI(url)); } catch { /* URL mal formée : on la garde telle quelle */ }
+  $('photo').style.backgroundImage = `url("${url.replace(/"/g, '%22')}")`;
+  $('credit').replaceChildren(image.lien ? Object.assign(document.createElement('a'), { href: image.lien, target: '_blank', rel: 'noopener', textContent: image.credit })
+                                         : document.createTextNode(image.credit));
 }
 $('fermer').addEventListener('click', e => { e.stopPropagation(); fermerPanneau(); });
 function fermerPanneau() { $('panneau').classList.remove('ouvert'); demande++; map.setFilter('etiquettes', null); montrerTrace(null); map.easeTo({ padding: { left: 0, top: 0, right: 0, bottom: 0 }, duration: 400 }); }
