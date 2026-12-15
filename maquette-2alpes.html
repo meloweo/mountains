@@ -1,0 +1,371 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Maquette – Les 2 Alpes</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="https://unpkg.com/maplibre-gl@5/dist/maplibre-gl.css">
+<script src="https://unpkg.com/maplibre-gl@5/dist/maplibre-gl.js"></script>
+<script src="alpes-donnees.js"></script>
+<style>
+  :root { --bleu: #1d5cf0; --texte: #1c2333; --doux: #6b7590; }
+  html, body, #map { margin: 0; height: 100%; background: #e9ece6; font-family: -apple-system, system-ui, sans-serif; color: var(--texte); }
+  .flottant { position: absolute; z-index: 2; background: rgba(255,255,255,.92); backdrop-filter: blur(12px);
+              border-radius: 18px; box-shadow: 0 8px 30px rgba(0,0,0,.15); }
+  #recherche { top: 20px; left: 20px; width: 340px; padding: 14px 18px 14px 44px; border: none; font-size: 15px; outline: none; box-sizing: border-box;
+    background: rgba(255,255,255,.92) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='18' height='18' fill='none' stroke='%231c2333' stroke-width='2'%3E%3Ccircle cx='8' cy='8' r='6'/%3E%3Cpath d='M12.5 12.5l4 4'/%3E%3C/svg%3E") 16px center no-repeat; }
+  #panneau { top: 84px; left: 20px; bottom: 20px; width: 340px; overflow-y: auto; border-radius: 26px;
+             transform: translateX(calc(-100% - 40px)); transition: transform .5s cubic-bezier(.2,.8,.2,1); }
+  #panneau.ouvert { transform: none; }
+  #fermer { position: absolute; top: 14px; right: 14px; width: 34px; height: 34px; border: none; border-radius: 50%; z-index: 1;
+            background: rgba(255,255,255,.92); color: var(--texte); font-size: 18px; cursor: pointer; box-shadow: 0 2px 8px rgba(0,0,0,.12); }
+  figure { margin: 0; }
+  #photo { width: 100%; height: 220px; object-fit: cover; border-radius: 26px 26px 0 0; display: block;
+           background: linear-gradient(160deg, #e4e7e1, #cfd4cb); }
+  #credit { font-size: 11px; color: var(--doux); padding: 6px 24px 0; }
+  #credit a { color: inherit; }
+  .contenu { padding: 14px 24px 28px; }
+  .contenu h2 { margin: 0 0 10px; font-size: 22px; }
+  .pastilles { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 18px; }
+  .pastille { background: #eef0ec; border-radius: 999px; padding: 6px 12px; font-size: 13px; font-weight: 600; }
+  .contenu p { line-height: 1.55; font-size: 14px; color: #3a4459; }
+  .contenu > a { color: var(--bleu); font-size: 14px; font-weight: 600; text-decoration: none; }
+  .titre-section { font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: var(--doux); margin: 22px 0 8px; }
+  #flocons { position: absolute; inset: 0; z-index: 1; pointer-events: none; }
+  .boutons { position: absolute; z-index: 3; right: 20px; display: flex; padding: 5px; gap: 4px; border-radius: 999px;
+             background: rgba(255,255,255,.92); box-shadow: 0 8px 30px rgba(0,0,0,.15); }
+  .boutons button { min-width: 46px; height: 46px; border: none; border-radius: 999px; background: transparent; cursor: pointer;
+                    display: grid; place-items: center; color: #444; font: 700 14px -apple-system, system-ui, sans-serif; transition: background .2s; }
+  .boutons button[aria-pressed="true"] { background: #1c2333; color: #fff; }
+  #saisons { bottom: 40px; }
+  #vues { bottom: 104px; }
+</style>
+</head>
+<body>
+<input id="recherche" class="flottant" list="lieux" placeholder="Rechercher une chaîne ou un sommet" aria-label="Rechercher une chaîne ou un sommet">
+<datalist id="lieux"><option value="Les 2 Alpes"></option></datalist>
+
+<aside id="panneau" class="flottant" aria-live="polite">
+  <button id="fermer" aria-label="Fermer">×</button>
+  <figure><img id="photo" alt=""><figcaption id="credit"></figcaption></figure>
+  <div class="contenu">
+    <h2 id="nom"></h2>
+    <div class="pastilles"><span class="pastille" id="alt"></span><span class="pastille" id="coord"></span></div>
+    <div class="titre-section">À propos</div>
+    <p id="texte"></p>
+    <a id="lien" target="_blank" rel="noopener"></a>
+  </div>
+</aside>
+<canvas id="flocons"></canvas>
+<div id="vues" class="boutons" role="group" aria-label="Vue">
+  <button data-vue="2d" aria-label="Vue à plat" aria-pressed="true">2D</button>
+  <button data-vue="3d" aria-label="Vue en relief">3D</button>
+  <button id="gauche" aria-label="Tourner à gauche" title="Tourner à gauche">⟲</button>
+  <button id="droite" aria-label="Tourner à droite" title="Tourner à droite">⟳</button>
+</div>
+<div id="saisons" class="boutons" role="group" aria-label="Saison">
+  <button data-saison="ete" aria-label="Été" title="Été">
+    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4.5"/><path d="M12 1.5v2.5M12 20v2.5M1.5 12H4M20 12h2.5M4.6 4.6l1.8 1.8M17.6 17.6l1.8 1.8M4.6 19.4l1.8-1.8M17.6 6.4l1.8-1.8"/></svg>
+  </button>
+  <button data-saison="hiver" aria-label="Hiver" title="Hiver">
+    <svg width="26" height="24" viewBox="0 0 26 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 15.5H6a4.5 4.5 0 1 1 1.3-8.8A6 6 0 0 1 18.8 8 3.8 3.8 0 0 1 19 15.5h-1"/><path d="M12.5 13v9M8.6 15.2l7.8 4.6M16.4 15.2l-7.8 4.6"/></svg>
+  </button>
+</div>
+<div id="map"></div>
+
+<script>
+const $ = id => document.getElementById(id);
+const KX = 111.32 * Math.cos(45 * Math.PI / 180), KY = 110.57;
+const lisse = t => (t = Math.min(Math.max(t, 0), 1), t * t * (3 - 2 * t));
+
+// ——— Seule la France existe : chaque tuile (photo et relief) est découpée selon son contour ———
+const URL_FRANCE = 'https://raw.githubusercontent.com/gregoiredavid/france-geojson/master/metropole-version-simplifiee.geojson';
+const franceP = fetch(URL_FRANCE).then(r => r.json()).then(g => g.geometry.coordinates);
+const FOND = '#f2f2ee';
+// Coordonnées → pixels dans la tuile z/x/y (Web Mercator, tuiles de 256 px)
+const versPixel = (lon, lat, z, x, y) => {
+  const n = 2 ** z, s = Math.sin(lat * Math.PI / 180);
+  return [((lon + 180) / 360 * n - x) * 256, ((0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * n - y) * 256];
+};
+function tracer(ctx, anneaux, z, x, y) {
+  for (const a of anneaux) a.forEach(([lon, lat], i) => ctx[i ? 'lineTo' : 'moveTo'](...versPixel(lon, lat, z, x, y)));
+}
+const cercle2Alpes = Array.from({ length: 65 }, (_, i) => { const a = i / 64 * 2 * Math.PI; return [6.13 + 13 * Math.cos(a) / KX, 45.0 + 13 * Math.sin(a) / KY]; });
+const toileTuile = () => { const t = new OffscreenCanvas(256, 256); return [t, t.getContext('2d', { willReadFrequently: true })]; };
+
+// Pour aller vite, seules les tuiles qui touchent la frontière (ou le bord du voile, en vue large) sont retravaillées :
+// les autres sont renvoyées telles quelles, ou remplacées par une tuile unie sans rien télécharger
+const lonDe = (x, z) => x / 2 ** z * 360 - 180;
+const latDe = (y, z) => Math.atan(Math.sinh(Math.PI - 2 * Math.PI * y / 2 ** z)) * 180 / Math.PI;
+const segmentsP = franceP.then(france => france.flatMap(p => p.flatMap(r => r.slice(1).map((b, i) => [r[i], b]))));
+function situer(segments, z, x, y) {
+  const w = lonDe(x, z), e = lonDe(x + 1, z), n = latDe(y, z), s = latDe(y + 1, z);
+  const bord = segments.some(([[x1, y1], [x2, y2]]) => Math.max(x1, x2) >= w && Math.min(x1, x2) <= e && Math.max(y1, y2) >= s && Math.min(y1, y2) <= n);
+  if (bord) return 'bord';
+  const cx = (w + e) / 2, cy = (n + s) / 2;   // pas de frontière dans la tuile : son centre dit si elle est en France
+  let dedans = false;
+  for (const [[x1, y1], [x2, y2]] of segments) if ((y1 > cy) !== (y2 > cy) && cx < (x2 - x1) * (cy - y1) / (y2 - y1) + x1) dedans = !dedans;
+  return dedans ? 'france' : 'dehors';
+}
+const tuileUnie = (couleur, type) => { const [t, c] = toileTuile(); c.fillStyle = couleur; c.fillRect(0, 0, 256, 256); return t.convertToBlob({ type }).then(b => b.arrayBuffer()); };
+const fondP = tuileUnie(FOND, 'image/png'), platP = tuileUnie('rgb(128,0,0)', 'image/png');   // terrarium 128,0,0 = 0 m
+// Le serveur IGN refuse parfois une tuile quand on en demande beaucoup d'un coup : on réessaie au lieu de laisser un carré vide
+async function octets(url, signal, essais = 3) {
+  const r = await fetch(url, { signal });
+  if (r.ok) return r.arrayBuffer();
+  if (essais <= 1) throw new Error(`tuile ${r.status}`);
+  await new Promise(f => setTimeout(f, 400 * (4 - essais)));
+  return octets(url, signal, essais - 1);
+}
+const versImage = buf => createImageBitmap(new Blob([buf]));
+// Le voile ne sert qu'en vue large (z < 11) ; il couvre toute la tuile si elle est loin du cercle des 2 Alpes
+function voile(z, x, y) {
+  if (z >= 11) return 'non';
+  const w = lonDe(x, z), e = lonDe(x + 1, z), n = latDe(y, z), s = latDe(y + 1, z);
+  const px = Math.min(Math.max(6.13, w), e), py = Math.min(Math.max(45.0, s), n);
+  return Math.hypot((px - 6.13) * KX, (py - 45.0) * KY) > 13 ? 'plein' : 'cercle';
+}
+
+// Photos : hors France = fond uni ; en France, hors 2 Alpes = voile blanc léger pour les mettre en valeur
+maplibregl.addProtocol('photo', async (params, abort) => {
+  const [z, x, y] = params.url.match(/(\d+)\/(\d+)\/(\d+)$/).slice(1).map(Number);
+  const ou = situer(await segmentsP, z, x, y), v = voile(z, x, y);
+  if (ou === 'dehors') return { data: (await fondP).slice(0) };
+  const buf = await octets(`https://data.geopf.fr/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER=ORTHOIMAGERY.ORTHOPHOTOS&STYLE=normal&TILEMATRIXSET=PM&FORMAT=image/jpeg&TILEMATRIX=${z}&TILEROW=${y}&TILECOL=${x}`, abort.signal);
+  if (ou === 'france' && v === 'non') return { data: buf };
+  const [t, c] = toileTuile();
+  c.drawImage(await versImage(buf), 0, 0);
+  if (v !== 'non') {
+    c.beginPath(); c.rect(0, 0, 256, 256); if (v === 'cercle') tracer(c, [cercle2Alpes], z, x, y);
+    c.fillStyle = 'rgba(255,255,255,0.35)'; c.fill('evenodd');
+  }
+  if (ou === 'bord') {
+    c.globalCompositeOperation = 'destination-in';   // ne garde que l'intérieur de la France (remplissage opaque)
+    c.fillStyle = '#000'; c.beginPath(); (await franceP).forEach(p => tracer(c, p, z, x, y)); c.fill('evenodd');
+    c.globalCompositeOperation = 'destination-over'; c.fillStyle = FOND; c.fillRect(0, 0, 256, 256);
+  }
+  return { data: await (await t.convertToBlob({ type: 'image/jpeg', quality: 0.9 })).arrayBuffer() };
+});
+
+// Relief : hors France, altitude 0 (plat)
+maplibregl.addProtocol('relief', async (params, abort) => {
+  const [z, x, y] = params.url.match(/(\d+)\/(\d+)\/(\d+)$/).slice(1).map(Number);
+  const ou = situer(await segmentsP, z, x, y);
+  if (ou === 'dehors') return { data: (await platP).slice(0) };
+  const buf = await octets(`https://s3.amazonaws.com/elevation-tiles-prod/terrarium/${z}/${x}/${y}.png`, abort.signal);
+  if (ou === 'france') return { data: buf };
+  const [t, c] = toileTuile();
+  c.drawImage(await versImage(buf), 0, 0);
+  c.globalCompositeOperation = 'destination-in';
+  c.beginPath(); (await franceP).forEach(p => tracer(c, p, z, x, y)); c.fill('evenodd');
+  const d = c.getImageData(0, 0, 256, 256), p = d.data;
+  for (let i = 0; i < p.length; i += 4) if (p[i + 3] < 255) { p[i] = 128; p[i + 1] = 0; p[i + 2] = 0; p[i + 3] = 255; }   // terrarium : 0 m
+  c.globalCompositeOperation = 'copy'; c.putImageData(d, 0, 0);
+  return { data: await (await t.convertToBlob()).arrayBuffer() };
+});
+
+// ——— Carte : photos aériennes IGN posées sur le relief ———
+const VUE_2ALPES = { center: [6.13, 45.0], zoom: 11.8, pitch: 0, bearing: 0 };
+const dem = { type: 'raster-dem', encoding: 'terrarium', tileSize: 256, maxzoom: 14,
+              tiles: ['relief://{z}/{x}/{y}'] };
+const map = new maplibregl.Map({
+  container: 'map', ...VUE_2ALPES, maxPitch: 80, minZoom: 5, maxBounds: [[-6.5, 40.5], [11, 52]],
+  style: {
+    version: 8,
+    transition: { duration: 0, delay: 0 },
+    glyphs: 'https://demotiles.maplibre.org/font/{fontstack}/{range}.pbf',
+    sources: {
+      ortho: { type: 'raster', tileSize: 256, maxzoom: 19,
+               tiles: ['photo://{z}/{x}/{y}'],
+               attribution: 'Photos aériennes © IGN' },
+      terrain: { ...dem, attribution: 'Relief : Mapzen / AWS Terrain Tiles · Sommets © OpenStreetMap' },
+      sommets: { type: 'geojson', data: SOMMETS },
+      france: { type: 'geojson', data: URL_FRANCE }
+    },
+    layers: [
+      { id: 'fond', type: 'background', paint: { 'background-color': FOND } },
+      { id: 'ortho', type: 'raster', source: 'ortho', paint: { 'raster-fade-duration': 0 } },
+      { id: 'neige', type: 'color-relief', source: 'terrain', paint: { 'color-relief-opacity': 0 } },
+      { id: 'ombrage', type: 'hillshade', source: 'terrain', paint: {
+          'hillshade-shadow-color': '#2b2b2b', 'hillshade-highlight-color': 'rgba(255,255,255,0.6)',
+          'hillshade-accent-color': 'rgba(0,0,0,0)' } },
+      { id: 'contour', type: 'line', source: 'france', paint: { 'line-color': '#9a9a92', 'line-width': 1.2 } },
+      { id: 'sommets', type: 'circle', source: 'sommets', paint: {
+          'circle-radius': ['interpolate', ['linear'], ['zoom'], 10, 3, 14, 6],
+          'circle-color': '#ffffff', 'circle-stroke-color': '#1c2333', 'circle-stroke-width': 2 } },
+      { id: 'noms', type: 'symbol', source: 'sommets', minzoom: 11, layout: {
+          'text-field': ['concat', ['get', 'nom'], '\n', ['to-string', ['get', 'alt']], ' m'],
+          'text-font': ['Open Sans Semibold'], 'text-size': 11, 'text-offset': [0, 1.1], 'text-anchor': 'top',
+          'symbol-sort-key': ['-', ['get', 'alt']] },
+        paint: { 'text-color': '#1c2333', 'text-halo-color': 'rgba(255,255,255,.9)', 'text-halo-width': 1.6 } }
+    ]
+  }
+});
+
+// ——— 2D / 3D ———
+let en3d = false;
+function vue3d(actif, deplacer = true) {
+  en3d = actif;
+  map.setTerrain(actif ? { source: 'terrain', exaggeration: 1.4 } : null);
+  if (!actif) map.setCenterClampedToGround(true);
+  if (deplacer) map.easeTo({ pitch: actif ? 60 : 0, bearing: actif ? map.getBearing() : 0, duration: 900 });
+  document.querySelectorAll('#vues [data-vue]').forEach(b => b.setAttribute('aria-pressed', (b.dataset.vue === '3d') === actif));
+}
+document.querySelectorAll('#vues [data-vue]').forEach(b => b.addEventListener('click', () => vue3d(b.dataset.vue === '3d')));
+
+// ——— Saisons : été = photo aérienne ; hiver = photo désaturée + neige d'autant plus blanche qu'on monte ———
+let saison = [10, 11, 0, 1, 2, 3].includes(new Date().getMonth()) ? 'hiver' : 'ete';   // nov. → avril = hiver
+function appliquerSaison() {
+  const hiver = saison === 'hiver';
+  map.setPaintProperty('ortho', 'raster-saturation', hiver ? -0.85 : 0.15);
+  map.setPaintProperty('ortho', 'raster-contrast', hiver ? 0.1 : 0.08);
+  map.setPaintProperty('ortho', 'raster-brightness-min', hiver ? 0.25 : 0);
+  map.setPaintProperty('neige', 'color-relief-color', ['interpolate', ['linear'], ['elevation'],
+    0, 'rgba(255,255,255,0.55)', 1100, 'rgba(255,255,255,0.7)', 1700, 'rgba(255,255,255,0.86)', 2300, 'rgba(255,255,255,0.94)']);
+  map.setPaintProperty('neige', 'color-relief-opacity', hiver ? 1 : 0);
+  map.setPaintProperty('ombrage', 'hillshade-exaggeration', hiver ? 0.4 : 0.25);
+  map.setPaintProperty('ombrage', 'hillshade-shadow-color', hiver ? '#555555' : '#2b2b2b');
+  // En 3D, MapLibre garde en cache le rendu posé sur le relief : on le vide pour afficher la nouvelle saison (sans retélécharger)
+  if (en3d) { map.terrain?.tileManager.freeRtt(); map.triggerRepaint(); }
+  document.querySelectorAll('#saisons button').forEach(b => b.setAttribute('aria-pressed', b.dataset.saison === saison));
+}
+document.querySelectorAll('#saisons button').forEach(b => b.addEventListener('click', () => { saison = b.dataset.saison; appliquerSaison(); }));
+map.once('style.load', appliquerSaison);
+map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), 'top-right');   // zoom + boussole (clic = nord)
+const tourner = d => map.easeTo({ bearing: map.getBearing() + d, duration: 500 });
+$('gauche').addEventListener('click', () => tourner(-45));
+$('droite').addEventListener('click', () => tourner(45));
+
+// ——— Flocons : seulement en hiver et quand on est zoomé ; ils apparaissent et disparaissent en fondu ———
+const toile = $('flocons'), cn = toile.getContext('2d');
+const calme = matchMedia('(prefers-reduced-motion: reduce)').matches;
+let flocons = [], visibilite = 0;
+function preparer() {
+  const r = devicePixelRatio;
+  toile.width = innerWidth * r; toile.height = innerHeight * r; cn.setTransform(r, 0, 0, r, 0, 0);
+  flocons = Array.from({ length: 110 }, () => ({ x: Math.random() * innerWidth, y: Math.random() * innerHeight,
+    t: 1.2 + Math.random() * 2.6, v: .25 + Math.random() * .6, p: Math.random() * 6.3, a: .35 + Math.random() * .55 }));
+}
+function animer() {
+  // Cible : 0 en été ou en vue large, 1 à partir du zoom 13.5 ; on s'en approche doucement (fondu)
+  const cible = saison === 'hiver' && !calme ? lisse((map.getZoom() - 12.3) / 1.2) : 0;
+  visibilite += (cible - visibilite) * 0.04;
+  cn.clearRect(0, 0, innerWidth, innerHeight);
+  if (visibilite > 0.01) for (const f of flocons) {
+    f.y += f.v; f.x += Math.sin(f.y / 50 + f.p) * .3;
+    if (f.y > innerHeight + 8) { f.y = -8; f.x = Math.random() * innerWidth; }
+    const g = cn.createRadialGradient(f.x, f.y, 0, f.x, f.y, f.t * 2.2);   // flocon flou : centre blanc, bord transparent
+    g.addColorStop(0, `rgba(255,255,255,${f.a * visibilite})`); g.addColorStop(1, 'rgba(255,255,255,0)');
+    cn.fillStyle = g; cn.beginPath(); cn.arc(f.x, f.y, f.t * 2.2, 0, 7); cn.fill();
+  }
+  requestAnimationFrame(animer);
+}
+preparer(); animer();
+addEventListener('resize', preparer);
+
+// ——— Recherche ———
+$('lieux').innerHTML += SOMMETS.features.map(f => `<option value="${f.properties.nom.replace(/"/g, '&quot;')}"></option>`).join('');
+$('recherche').addEventListener('change', () => {
+  const v = $('recherche').value.trim().toLowerCase();
+  if (v === 'les 2 alpes') { fermer(); vue3d(false, false); map.flyTo({ ...VUE_2ALPES, duration: 2000 }); return; }
+  const f = SOMMETS.features.find(f => f.properties.nom.toLowerCase() === v);
+  if (f) choisir(f);
+});
+
+// ——— Clic sur un sommet : vol rapide de drone vers sa face connue ———
+// shortcut: la « face connue » est par défaut la vue depuis la station ; ajouter les faces célèbres dans FACES (cap en degrés)
+const FACES = {};
+const STATION = [6.122, 45.008];
+let demande = 0;
+map.on('mouseenter', 'sommets', () => map.getCanvas().style.cursor = 'pointer');
+map.on('mouseleave', 'sommets', () => map.getCanvas().style.cursor = '');
+map.on('click', e => {
+  const { x, y } = e.point;   // zone de clic de 10 px : les points sont petits
+  const proches = map.queryRenderedFeatures([[x - 10, y - 10], [x + 10, y + 10]], { layers: ['sommets'] });
+  if (proches.length) choisir(proches.reduce((a, b) => b.properties.alt > a.properties.alt ? b : a));
+});
+
+let vol = null;
+['mousedown', 'touchstart', 'wheel'].forEach(t => map.on(t, () => { cancelAnimationFrame(vol); vol = null; }));   // l'utilisateur reprend la main
+function volVers(c, n, duree = 1800) {
+  cancelAnimationFrame(vol);
+  map.stop();
+  map.setCenterClampedToGround(false);
+  const d = map.getCenter(), z = map.getZoom(), p = map.getPitch(), b = map.getBearing(), e = map.getCenterElevation();
+  const db = ((c.bearing - b + 540) % 360) - 180;   // tourne par le plus court chemin
+  const lerp = (a, v, k) => a + (v - a) * k, t0 = performance.now();
+  const pas = now => {
+    const t = Math.min((now - t0) / duree, 1), k = t < .5 ? 4 * t ** 3 : 1 - (-2 * t + 2) ** 3 / 2;
+    map.jumpTo({ center: [lerp(d.lng, c.center[0], k), lerp(d.lat, c.center[1], k)], zoom: lerp(z, c.zoom, k) - Math.sin(Math.PI * t) * 0.8,
+                 pitch: lerp(p, c.pitch, k), bearing: b + db * k });
+    map.setCenterElevation(lerp(e, c.elevation, k));
+    vol = t < 1 && n === demande ? requestAnimationFrame(pas) : null;
+  };
+  vol = requestAnimationFrame(pas);
+}
+
+function choisir(f) {
+  const s = f.properties, [lon, lat] = f.geometry.coordinates, n = ++demande;
+  if (!en3d) vue3d(true, false);
+  const cap = FACES[s.nom] ?? Math.atan2((lon - STATION[0]) * KX, (lat - STATION[1]) * KY) * 180 / Math.PI;
+  // On vise l'altitude affichée du sommet (sinon MapLibre vise son pied et il sort de l'écran)
+  // Vue « photo » : presque à l'horizontale, face au sommet, en visant son altitude affichée
+  volVers({ center: [lon, lat], elevation: s.alt * map.getTerrain().exaggeration, zoom: 13.5, pitch: 76, bearing: cap }, n);
+  remplirPanneau(s, lon, lat, n);
+}
+
+// ——— Panneau : texte Wikipédia, photo Wikipédia sinon Wikimedia Commons ———
+const mots = t => t.toLowerCase().normalize('NFD').replace(/[^a-z0-9 ]/g, ' ').split(/\s+/)
+  .filter(m => m && !['de', 'du', 'la', 'le', 'les', 'des', 'l', 'd'].includes(m));
+const texteSeul = html => new DOMParser().parseFromString(html || '', 'text/html').body.textContent.trim();
+
+async function photoCommons(nom, lon, lat) {
+  // Photo dont le titre contient le nom du sommet et prise à moins de 12 km : évite les homonymes d'autres massifs
+  const url = 'https://commons.wikimedia.org/w/api.php?origin=*&format=json&action=query&generator=search&gsrnamespace=6&gsrlimit=30'
+    + '&prop=coordinates|imageinfo&iiprop=url|extmetadata&iiurlwidth=900&gsrsearch=' + encodeURIComponent(`"${nom}" filetype:bitmap`);
+  const pages = Object.values((await (await fetch(url)).json()).query?.pages ?? {});
+  const voulus = mots(nom);
+  const bonnes = pages.map(p => {
+    const c = p.coordinates?.[0];
+    const d = c ? Math.hypot((c.lon - lon) * KX, (c.lat - lat) * KY) : Infinity;
+    return { p, d };
+  }).filter(({ p, d }) => d < 12 && voulus.every(m => mots(p.title).includes(m))).sort((a, b) => a.d - b.d);
+  if (!bonnes.length) return null;
+  const ii = bonnes[0].p.imageinfo[0], m = ii.extmetadata ?? {};
+  return { src: ii.thumburl, page: ii.descriptionurl, auteur: texteSeul(m.Artist?.value), licence: m.LicenseShortName?.value ?? '' };
+}
+
+async function remplirPanneau(s, lon, lat, n) {
+  $('nom').textContent = s.nom;
+  $('alt').textContent = `${s.alt} m`;
+  $('coord').textContent = `${lat.toFixed(3)}° N · ${lon.toFixed(3)}° E`;
+  $('texte').textContent = 'Chargement…';
+  $('photo').removeAttribute('src'); $('photo').alt = '';
+  $('credit').textContent = ''; $('lien').textContent = '';
+  $('panneau').classList.add('ouvert');
+
+  let wiki = null;
+  if (s.wiki) try {
+    const [langue, ...titre] = s.wiki.split(':');
+    wiki = await (await fetch(`https://${langue}.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(titre.join(':').replace(/ /g, '_'))}`)).json();
+  } catch {}
+  if (n !== demande) return;   // un autre sommet a été choisi entre-temps
+  $('texte').textContent = wiki?.extract || 'Pas encore de description pour ce sommet.';
+  if (wiki?.content_urls) { $('lien').href = wiki.content_urls.desktop.page; $('lien').textContent = 'Lire sur Wikipédia →'; }
+
+  let photo = wiki?.thumbnail ? { src: (wiki.originalimage || wiki.thumbnail).source, page: wiki.content_urls.desktop.page, auteur: 'Wikipédia', licence: '' } : null;
+  if (!photo) try { photo = await photoCommons(s.nom, lon, lat); } catch {}
+  if (n !== demande) return;
+  if (!photo) { $('credit').textContent = 'Pas encore de photo pour ce sommet.'; return; }
+  $('photo').src = photo.src; $('photo').alt = `Photo : ${s.nom}`;
+  const a = document.createElement('a');
+  a.href = photo.page; a.target = '_blank'; a.rel = 'noopener';
+  a.textContent = ['Photo', photo.auteur, photo.licence].filter(Boolean).join(' · ');
+  $('credit').replaceChildren(a);
+}
+
+function fermer() { $('panneau').classList.remove('ouvert'); demande++; }
+$('fermer').addEventListener('click', fermer);
+</script>
+</body>
+</html>

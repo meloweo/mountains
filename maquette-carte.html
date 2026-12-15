@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Maquette – Les 2 Alpes</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="https://unpkg.com/maplibre-gl@5/dist/maplibre-gl.css">
+<script src="https://unpkg.com/maplibre-gl@5/dist/maplibre-gl.js"></script>
+<script src="sommets.js"></script>
+<style>
+  html, body, #map { margin: 0; height: 100%; background: #f3f3f1; font-family: -apple-system, system-ui, sans-serif; }
+  #recherche {
+    position: absolute; top: 16px; left: 16px; z-index: 1; width: 320px;
+    padding: 12px 16px 12px 40px; border: none; border-radius: 14px; font-size: 15px;
+    background: rgba(255,255,255,.92) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%23777' stroke-width='2'%3E%3Ccircle cx='7' cy='7' r='5'/%3E%3Cpath d='M11 11l4 4'/%3E%3C/svg%3E") 14px center no-repeat;
+    box-shadow: 0 2px 12px rgba(0,0,0,.12); outline: none;
+  }
+  h1 {
+    position: absolute; bottom: 40px; width: 100%; margin: 0; text-align: center;
+    font: 400 28px Georgia, serif; letter-spacing: .6em; color: #3a3330; pointer-events: none;
+  }
+</style>
+</head>
+<body>
+<input id="recherche" list="liste-sommets" placeholder="Rechercher un sommet" aria-label="Rechercher un sommet">
+<datalist id="liste-sommets"></datalist>
+<div id="map"></div>
+<h1>LES 2 ALPES</h1>
+<script>
+// Zone en relief : cercle autour des 2 Alpes, tout le reste est aplati à 0 m
+const ZONE = { lon: 6.13, lat: 45.01, rayonKm: 11, fonduKm: 3 };
+const COS = Math.cos(ZONE.lat * Math.PI / 180);
+
+function poids(lon, lat) {
+  const d = Math.hypot((lon - ZONE.lon) * 111.32 * COS, (lat - ZONE.lat) * 110.57);
+  const t = Math.min(Math.max((ZONE.rayonKm + ZONE.fonduKm - d) / ZONE.fonduKm, 0), 1);
+  return t * t * (3 - 2 * t); // transition douce au bord
+}
+const lonDe = (x, z) => x / 2 ** z * 360 - 180;
+const latDe = (y, z) => Math.atan(Math.sinh(Math.PI - 2 * Math.PI * y / 2 ** z)) * 180 / Math.PI;
+
+// Tuile terrarium plate (0 m) : R=128, G=0, B=0
+// Une toile par tuile : plusieurs tuiles se chargent en parallèle
+const nouvelleToile = () => { const t = new OffscreenCanvas(256, 256); return [t, t.getContext('2d', { willReadFrequently: true })]; };
+let tuilePlate;
+async function plate() {
+  if (!tuilePlate) {
+    const [t, c] = nouvelleToile();
+    c.fillStyle = 'rgb(128,0,0)'; c.fillRect(0, 0, 256, 256);
+    tuilePlate = await (await t.convertToBlob()).arrayBuffer();
+  }
+  return { data: tuilePlate.slice(0) };
+}
+
+maplibregl.addProtocol('masque', async (params, abort) => {
+  const [z, x, y] = params.url.match(/(\d+)\/(\d+)\/(\d+)\.png$/).slice(1).map(Number);
+  // Tuile entièrement hors zone : pas besoin de la télécharger
+  const lonMin = lonDe(x, z), lonMax = lonDe(x + 1, z), latMax = latDe(y, z), latMin = latDe(y + 1, z);
+  const lonP = Math.min(Math.max(ZONE.lon, lonMin), lonMax), latP = Math.min(Math.max(ZONE.lat, latMin), latMax);
+  if (poids(lonP, latP) === 0) return plate();
+
+  const rep = await fetch(params.url.replace('masque://', 'https://'), { signal: abort.signal });
+  const [toile, ctx] = nouvelleToile();
+  ctx.drawImage(await createImageBitmap(await rep.blob()), 0, 0);
+  const img = ctx.getImageData(0, 0, 256, 256), p = img.data;
+  for (let py = 0; py < 256; py++) {
+    const lat = latDe(y + (py + .5) / 256, z);
+    for (let px = 0; px < 256; px++) {
+      const i = (py * 256 + px) * 4;
+      const w = poids(lonDe(x + (px + .5) / 256, z), lat);
+      if (w === 1) continue;
+      const h = Math.max(p[i] * 256 + p[i + 1] + p[i + 2] / 256 - 32768, 0) * w + 32768;
+      p[i] = h >> 8; p[i + 1] = h & 255; p[i + 2] = (h % 1) * 256;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  return { data: await (await toile.convertToBlob()).arrayBuffer() };
+});
+
+// Relief gratuit (AWS Terrain Tiles, encodage terrarium), sans clé
+const dem = {
+  type: 'raster-dem', encoding: 'terrarium', tileSize: 256, maxzoom: 14,
+  tiles: ['masque://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png'],
+  attribution: 'Relief : Mapzen / AWS Terrain Tiles · Sommets : © OpenStreetMap'
+};
+
+const map = new maplibregl.Map({
+  container: 'map',
+  center: [2.5, 46.6], zoom: 5, pitch: 0,   // vue France, puis vol vers les 2 Alpes
+  maxPitch: 80,
+  style: {
+    version: 8,
+    sources: {
+      relief: dem, terrain: dem,
+      france: { type: 'geojson', data: 'https://raw.githubusercontent.com/gregoiredavid/france-geojson/master/metropole-version-simplifiee.geojson' }
+    },
+    layers: [
+      { id: 'fond', type: 'background', paint: { 'background-color': '#f3f3f1' } },
+      { id: 'france', type: 'fill', source: 'france', paint: { 'fill-color': '#fbfbfa' } },
+      { id: 'france-contour', type: 'line', source: 'france', paint: { 'line-color': '#c9c9c4', 'line-width': 1 } },
+      // Blanc partout, bleu glacier seulement sur les plus hauts sommets
+      { id: 'altitude', type: 'color-relief', source: 'relief', paint: {
+          'color-relief-color': ['interpolate', ['linear'], ['elevation'],
+            0, 'rgba(251,251,250,0)', 2300, 'rgba(251,251,250,0)', 2700, '#d6e9f4', 3200, '#9fcbe6', 3800, '#6aa8d6']
+      }},
+      { id: 'ombrage', type: 'hillshade', source: 'relief', paint: {
+          'hillshade-shadow-color': '#6f8796',
+          'hillshade-highlight-color': '#ffffff',
+          'hillshade-accent-color': '#8aa3b3',
+          'hillshade-exaggeration': 0.55
+      }}
+    ],
+    terrain: { source: 'terrain', exaggeration: 1.4 }
+  }
+});
+map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }));
+map.once('load', () => setTimeout(() => map.flyTo({ center: [ZONE.lon, ZONE.lat], zoom: 10.2, pitch: 55, bearing: -20, duration: 5000 }), 800));
+
+// Barre de recherche : suggestions natives du navigateur
+const champ = document.getElementById('recherche');
+document.getElementById('liste-sommets').innerHTML =
+  SOMMETS.map(s => `<option value="${s.nom}">${s.alt ? s.alt + ' m' : ''}</option>`).join('');
+let repere;
+champ.addEventListener('change', () => {
+  const s = SOMMETS.find(s => s.nom.toLowerCase() === champ.value.trim().toLowerCase());
+  if (!s) return;
+  repere?.remove();
+  repere = new maplibregl.Marker({ color: '#3d7fb5' }).setLngLat([s.lon, s.lat])
+    .setPopup(new maplibregl.Popup({ offset: 30, closeButton: false }).setText(`${s.nom}${s.alt ? ' · ' + s.alt + ' m' : ''}`))
+    .addTo(map).togglePopup();
+  // Caméra placée côté extérieur du massif, tournée vers le sommet
+  const cap = Math.atan2((ZONE.lon - s.lon) * COS, ZONE.lat - s.lat) * 180 / Math.PI;
+  map.flyTo({ center: [s.lon, s.lat], zoom: 11.8, pitch: 50, bearing: cap, duration: 2500 });
+});
+</script>
+</body>
+</html>
