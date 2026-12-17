@@ -9,6 +9,7 @@
 <script src="alpes-donnees.js"></script>
 <script src="itineraires.js"></script>
 <script src="refuges.js"></script>
+<script src="lieux.js"></script>
 <script src="sentiers.js"></script>
 <script src="photos-sommets.js"></script>
 <script src="relief-corrige/liste.js"></script>
@@ -68,11 +69,31 @@
   .groupe { position: fixed; right: 16px; display: flex; gap: 4px; padding: 5px; z-index: 2; border-radius: 999px; }
   .groupe button { height: 42px; min-width: 42px; padding: 0 12px; border: 0; border-radius: 999px; background: none; font: 600 14px/1 inherit; font-family: inherit; color: var(--encre); cursor: pointer; display: grid; place-items: center; }
   .groupe button[aria-pressed="true"] { background: var(--encre); color: #fff; }
+  .groupe button:disabled { opacity: .35; cursor: not-allowed; }
   .groupe button:focus-visible, #fermer:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   #vues { bottom: 84px; }
   #dimension { position: fixed; top: 170px; right: 10px; width: 40px; display: grid; gap: 2px; padding: 3px; border-radius: 12px; z-index: 3; }
   #dimension button { height: 34px; border: 0; border-radius: 9px; background: none; font: 700 12px/1 inherit; font-family: inherit; color: var(--encre); cursor: pointer; padding: 0; }
   #dimension button[aria-pressed="true"] { background: var(--encre); color: #fff; }
+  /* Curseur de zoom vertical, sous 2D/3D : en haut on zoome, en bas on dézoome */
+  /* Pilule en verre transparent (façon Apple) : on voit la carte floutée à travers.
+     Le curseur est horizontal et tourné d'un quart de tour : plus fiable d'un navigateur à l'autre qu'un curseur vertical. */
+  #zoom { position: fixed; top: 256px; right: 12px; width: 36px; height: 150px; border-radius: 999px; z-index: 3;
+          background: rgba(255,255,255,.22); backdrop-filter: blur(22px) saturate(1.8); -webkit-backdrop-filter: blur(22px) saturate(1.8);
+          border: 1px solid rgba(255,255,255,.5); box-shadow: 0 8px 26px rgba(10,20,35,.16), inset 0 1px 0 rgba(255,255,255,.65); }
+  #zoom input { --p: 20%; position: absolute; left: 50%; top: 50%; width: 124px; height: 26px; margin: 0; transform: translate(-50%, -50%) rotate(-90deg);
+                -webkit-appearance: none; appearance: none; background: none; cursor: pointer; }
+  #zoom input::-webkit-slider-runnable-track { height: 6px; border-radius: 3px;
+    background: linear-gradient(to right, rgba(255,255,255,.95) var(--p), rgba(255,255,255,.32) var(--p)); box-shadow: inset 0 0 0 .5px rgba(10,20,35,.12); }
+  #zoom input::-moz-range-track { height: 6px; border-radius: 3px; background: rgba(255,255,255,.32); box-shadow: inset 0 0 0 .5px rgba(10,20,35,.12); }
+  #zoom input::-moz-range-progress { height: 6px; border-radius: 3px; background: rgba(255,255,255,.95); }
+  #zoom input::-webkit-slider-thumb { -webkit-appearance: none; width: 22px; height: 22px; margin-top: -8px; border-radius: 50%; background: #fff;
+    box-shadow: 0 2px 8px rgba(10,20,35,.28), 0 0 0 .5px rgba(10,20,35,.08); transition: transform .15s; }
+  #zoom input::-moz-range-thumb { width: 22px; height: 22px; border: 0; border-radius: 50%; background: #fff; box-shadow: 0 2px 8px rgba(10,20,35,.28); transition: transform .15s; }
+  #zoom input:active::-webkit-slider-thumb { transform: scale(1.18); }
+  #zoom input:active::-moz-range-thumb { transform: scale(1.18); }
+  #zoom input:focus-visible { outline: none; }
+  #zoom:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
   #dimension button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   #balade { bottom: 24px; right: auto; left: 50%; transform: translateX(-50%); }
   #balade button { font-size: 18px; min-width: 56px; }
@@ -83,6 +104,7 @@
   #fonds[hidden] { display: none; }
   #fonds { flex-wrap: wrap; width: 198px; }
   #fonds .option { flex-basis: 100%; display: flex; align-items: center; gap: 8px; padding: 8px 4px 2px; border-top: 1px solid var(--ligne); font: 600 13px/1 inherit; font-family: inherit; color: var(--encre); cursor: pointer; }
+  #fonds .option + .option { border-top: 0; padding-top: 4px; }
   #fonds .option input { margin: 0; accent-color: var(--encre); width: 16px; height: 16px; }
   .maplibregl-popup-content { border-radius: 12px; padding: 12px 14px; font-family: inherit; color: var(--encre); box-shadow: 0 6px 24px rgba(18,40,74,.18); }
   .maplibregl-popup-content h3 { margin: 0 0 4px; font-size: 14.5px; padding-right: 14px; }
@@ -132,12 +154,16 @@
 <div id="fonds" class="verre" role="group" aria-label="Choisir le fond de carte" hidden>
   <button data-fond="photo" aria-pressed="true"><span class="vignette" style="background-image:url('https://data.geopf.fr/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER=ORTHOIMAGERY.ORTHOPHOTOS&STYLE=normal&TILEMATRIXSET=PM&FORMAT=image/jpeg&TILEMATRIX=13&TILEROW=2946&TILECOL=4235')"></span>Vue réaliste</button>
   <button data-fond="ign" aria-pressed="false"><span class="vignette" style="background-image:url('https://data.geopf.fr/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER=GEOGRAPHICALGRIDSYSTEMS.PLANIGNV2&STYLE=normal&TILEMATRIXSET=PM&FORMAT=image/png&TILEMATRIX=15&TILEROW=11784&TILECOL=16941')"></span>Carte IGN</button>
-  <label class="option"><input type="checkbox" id="voir-refuges" checked><svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><path d="M10 2 18 9h-2.5v9h-11V9H2z" fill="#c8287f"/><rect x="8" y="12" width="4" height="6" fill="#fff"/></svg>Refuges</label>
+  <label class="option"><input type="checkbox" id="voir-refuges" checked><svg viewBox="-2 -18 52 58" width="23" height="26" aria-hidden="true"><path d="M11 37 L11 17 L22 7.5 L33 17 L33 37 Z M26.5 11 L26.5 4.5 L33.5 4.5 L33.5 17 Z" fill="#ff3550" fill-opacity=".8"/><path d="M6 21 L22 7 L38 21 M11 18 L11 37 L33 37 L33 18 M26.5 11 L26.5 4.5 L33.5 4.5 L33.5 17" stroke="#ff3550" fill="none" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round" style="filter:drop-shadow(0 0 2px #ff3550)"/><g fill="#e4e6eb" style="filter:drop-shadow(0 0 1.5px #555)"><circle cx="30" cy="1.5" r="3.2"/><circle cx="32" cy="-3" r="4"/><circle cx="36.5" cy="-6.5" r="4.8"/><circle cx="41.5" cy="-8.5" r="4.2"/><circle cx="37" cy="-11.5" r="4"/><circle cx="43.5" cy="-13" r="3"/></g></svg>Refuges</label>
+  <label class="option"><input type="checkbox" id="voir-eau" checked><svg viewBox="0 0 44 44" width="22" height="22" aria-hidden="true"><path d="M22 6 C22 6 11 19 11 27 a11 11 0 0 0 22 0 C33 19 22 6 22 6 Z M17 28 a5 5 0 0 0 5 5" fill="none" stroke="#3fd8ff" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round" style="filter:drop-shadow(0 0 2px #3fd8ff) drop-shadow(0 0 1px #0b1424)"/></svg>Points d’eau</label>
+  <label class="option"><input type="checkbox" id="voir-lacs" checked><svg viewBox="0 0 44 44" width="22" height="22" aria-hidden="true"><path d="M6 12 q4 -4 8 0 t8 0 t8 0 t8 0 M6 20 q4 -4 8 0 t8 0 t8 0 t8 0 M6 28 q4 -4 8 0 t8 0 t8 0 t8 0 M6 36 q4 -4 8 0 t8 0 t8 0 t8 0" fill="none" stroke="#2f5bff" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round" style="filter:drop-shadow(0 0 2px #2f5bff) drop-shadow(0 0 1px #0b1424)"/></svg>Lacs</label>
+  <label class="option"><input type="checkbox" id="voir-cascades" checked><svg viewBox="0 0 44 44" width="22" height="22" aria-hidden="true"><path d="M10 9 L34 9 M34 9 L34 13 M17 13 L17 31 M22 13 L22 34 M27 13 L27 31 M8 39 q3.5 -4 7 0 t7 0 t7 0 t7 0" fill="none" stroke="#35f0d0" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round" style="filter:drop-shadow(0 0 2px #35f0d0) drop-shadow(0 0 1px #0b1424)"/></svg>Cascades</label>
 </div>
 <div id="dimension" class="verre" role="group" aria-label="2D ou 3D">
   <button data-vue="2d" aria-pressed="true">2D</button>
   <button data-vue="3d" aria-pressed="false">3D</button>
 </div>
+<div id="zoom"><input type="range" id="curseur-zoom" min="11" max="17" step="0.05" aria-label="Zoom"></div>
 <div id="vues" class="groupe verre" role="group" aria-label="Tourner la vue">
   <button id="gauche" aria-label="Tourner à gauche">⟲</button>
   <button id="droite" aria-label="Tourner à droite">⟳</button>
@@ -205,6 +231,10 @@ const map = new maplibregl.Map({
       photo: { type: 'raster', tileSize: 256, maxzoom: 18, attribution: 'Photos © IGN',
                tiles: ['https://data.geopf.fr/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER=ORTHOIMAGERY.ORTHOPHOTOS&STYLE=normal&TILEMATRIXSET=PM&FORMAT=image/jpeg&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}'] },
       relief,
+      // Points d'eau, lacs et cascades ; les grottes viendront avec leur picto
+      cascades: { type: 'geojson', data: { type: 'FeatureCollection', features: LIEUX.features.filter(f => f.properties.type === 'cascade') }, attribution: 'Cascades © OpenStreetMap' },
+      lacs: { type: 'geojson', data: { type: 'FeatureCollection', features: LIEUX.features.filter(f => f.properties.type === 'lac') }, attribution: 'Lacs © OpenStreetMap' },
+      eau: { type: 'geojson', data: { type: 'FeatureCollection', features: LIEUX.features.filter(f => f.properties.type === 'eau') }, attribution: 'Points d’eau © OpenStreetMap' },
       refuges: { type: 'geojson', data: REFUGES, attribution: 'Refuges © Refuges.info (CC BY-SA)' },
       // shortcut: 3 Mo de sentiers OSM chargés d'un coup ; passer en tuiles vectorielles quand on élargira la zone
       sentiers: { type: 'geojson', data: SENTIERS, attribution: 'Sentiers © OpenStreetMap' },
@@ -247,13 +277,32 @@ const map = new maplibregl.Map({
         paint: { 'text-color': '#12284a', 'text-halo-color': 'rgba(255,255,255,.92)', 'text-halo-width': 1.6, 'text-halo-blur': 0.4 } },
       { id: 'points', type: 'circle', source: 'sommets', layout: { visibility: 'none' }, paint: {
           'circle-radius': ['interpolate', ['linear'], ['zoom'], 11, 3.5, 15, 6], 'circle-color': '#12284a', 'circle-stroke-color': '#fff', 'circle-stroke-width': 2 } },
-      // Refuges gardés : maison rose pleine ; cabanes non gardées : maison rose vide
+      // Cascades : rebord et chute en néon turquoise, nom à côté en zoomant (61 cascades)
+      { id: 'cascades', type: 'symbol', source: 'cascades', layout: {
+          'icon-image': 'cascade', 'icon-size': ['interpolate', ['linear'], ['zoom'], 11, 0.7, 15, 1.1], 'icon-padding': 1,
+          'text-field': ['step', ['zoom'], '', 13, ['coalesce', ['get', 'nom'], '']], 'text-font': ['Open Sans Semibold'], 'text-size': 11.5,
+          'text-anchor': 'left', 'text-offset': [1.6, 0], 'text-optional': true }, paint: {
+          'text-color': '#0c6b5e', 'text-halo-color': '#fff', 'text-halo-width': 1.5 } },
+      // Lacs : quatre vagues néon bleu foncé, nom à côté en zoomant (96 lacs)
+      { id: 'lacs', type: 'symbol', source: 'lacs', layout: {
+          'icon-image': 'lac', 'icon-size': ['interpolate', ['linear'], ['zoom'], 11, 0.7, 15, 1.1], 'icon-padding': 1,
+          'text-field': ['step', ['zoom'], '', 13, ['get', 'nom']], 'text-font': ['Open Sans Semibold'], 'text-size': 11.5,
+          'text-anchor': 'left', 'text-offset': [1.6, 0], 'text-optional': true }, paint: {
+          'text-color': '#16308f', 'text-halo-color': '#fff', 'text-halo-width': 1.5 } },
+      // Points d'eau (eau potable, fontaines, sources) : goutte néon cyan dès le zoom 12 (325 points) ;
+      // de loin, ceux qui se chevauchent (villages) sont masqués, ils apparaissent en zoomant
+      { id: 'eau', type: 'symbol', source: 'eau', minzoom: 12, layout: {
+          'icon-image': 'eau', 'icon-size': ['interpolate', ['linear'], ['zoom'], 11, 0.7, 15, 1.1], 'icon-padding': 1,   // même taille que les maisons des refuges
+          'text-field': ['step', ['zoom'], '', 15, ['coalesce', ['get', 'nom'], '']], 'text-font': ['Open Sans Semibold'], 'text-size': 11,
+          'text-anchor': 'left', 'text-offset': [1.6, 0], 'text-optional': true }, paint: {
+          'text-color': '#0b5b73', 'text-halo-color': '#fff', 'text-halo-width': 1.5 } },
+      // Refuges gardés : maison rouge pleine avec cheminée qui fume ; cabanes non gardées : maison orange
       { id: 'refuges', type: 'symbol', source: 'refuges', layout: {
-          'icon-image': ['case', ['get', 'garde'], 'refuge', 'cabane'], 'icon-size': ['interpolate', ['linear'], ['zoom'], 11, 0.6, 15, 1],
+          'icon-image': ['case', ['get', 'garde'], 'refuge', 'cabane'], 'icon-size': ['interpolate', ['linear'], ['zoom'], 11, 0.7, 15, 1.1],
           'icon-allow-overlap': true, 'symbol-sort-key': ['case', ['get', 'garde'], 0, 1],
           'text-field': ['step', ['zoom'], '', 13.5, ['get', 'nom']], 'text-font': ['Open Sans Semibold'], 'text-size': 11.5,
-          'text-anchor': 'left', 'text-offset': [1.2, 0], 'text-optional': true }, paint: {
-          'text-color': '#8a1557', 'text-halo-color': '#fff', 'text-halo-width': 1.6 } }
+          'text-anchor': 'left', 'text-offset': [1.6, 0], 'text-optional': true }, paint: {
+          'text-color': ['case', ['get', 'garde'], '#a3122a', '#8a4a00'], 'text-halo-color': '#fff', 'text-halo-width': 1.6 } }
     ]
   }
 });
@@ -263,6 +312,8 @@ map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), 'top-
 let en3d = false;
 function vue3d(actif, deplacer = true) {
   en3d = actif;
+  // En 3D, l'ombrage calculé grisait les faces déjà à l'ombre sur la photo : on le garde pour la 2D seulement
+  if (map.getLayer('relief-ombre')) map.setLayoutProperty('relief-ombre', 'visibility', !actif && saison !== 'hiver' && fondCarte !== 'ign' ? 'visible' : 'none');
   map.setTerrain(actif ? { source: 'relief', exaggeration: EXAG } : null);
   // En 3D, la brume posée au sol écraserait les montagnes lointaines en plaque blanche :
   // on la remplace par la brume de profondeur du ciel, qui éclaircit les chaînes une à une jusqu'à l'horizon
@@ -310,12 +361,15 @@ function appliquerSaison() {
   vis('hiver-detail', !ign && h);
   vis('hiver-loin', !ign && h);
   vis('ign', ign);
-  vis('relief-ombre', !ign && !h);   // les tuiles d'hiver et la carte IGN ont déjà leur propre ombrage
+  vis('relief-ombre', !ign && !h && !en3d);   // les tuiles d'hiver et la carte IGN ont déjà leur propre ombrage ; en 3D le relief suffit
   vis('etiquettes', !ign);
   vis('points', ign);
   vis('ign-ombre', ign);
   vis('sentiers', ign);
   vis('refuges', $('voir-refuges').checked);
+  vis('eau', $('voir-eau').checked);
+  vis('lacs', $('voir-lacs').checked);
+  vis('cascades', $('voir-cascades').checked);
   document.querySelectorAll('[data-fond]').forEach(b => b.setAttribute('aria-pressed', b.dataset.fond === fondCarte));
   map.setPaintProperty('photo', 'raster-saturation', 0.1);
   const brumeCouleur = h ? '#eef2f7' : '#e9f0f7';
@@ -325,25 +379,82 @@ function appliquerSaison() {
   // shortcut: API interne de MapLibre pour vider le cache 3D au changement de saison ; à revoir si MapLibre change
   if (en3d) { map.terrain?.tileManager?.freeRtt?.(); map.triggerRepaint(); }
   document.querySelectorAll('[data-saison]').forEach(b => b.setAttribute('aria-pressed', b.dataset.saison === saison));
+  // Sur la carte IGN (carte d'été), le bouton hiver est désactivé
+  const hiver = document.querySelector('[data-saison="hiver"]');
+  hiver.disabled = ign; hiver.title = ign ? 'Pas d’hiver sur la carte IGN' : '';
 }
-document.querySelectorAll('[data-saison]').forEach(b => b.onclick = () => { saison = b.dataset.saison; appliquerSaison(); if ($('panneau').classList.contains('ouvert')) { afficherVoies($('nom').textContent); montrerTrace(null); } });
+document.querySelectorAll('[data-saison]').forEach(b => b.onclick = () => { if (b.disabled) return; saison = b.dataset.saison; appliquerSaison(); if ($('panneau').classList.contains('ouvert')) { afficherVoies($('nom').textContent); montrerTrace(null); } });
+// Pictos néon (maisons, goutte, vagues, cascade), sans rond autour.
+// Refuges en néon : refuge gardé = maison rouge pleine avec cheminée qui fume (quelqu'un est là) ; cabane non gardée = maison orange, sans cheminée.
+// Une ombre sombre floue sous le trait la garde lisible sur la neige ; la fumée blanche a une ombre grise légère. Tracés dans une case de 44 × 44.
+const MAISON = 'M6 21 L22 7 L38 21 M11 18 L11 37 L33 37 L33 18', CHEMINEE = 'M26.5 11 L26.5 4.5 L33.5 4.5 L33.5 17';   // cheminée large, posée sur le pan droit du toit
+const MURS = 'M11 37 L11 17 L22 7.5 L33 17 L33 37 Z M26.5 11 L26.5 4.5 L33.5 4.5 L33.5 17 Z';
+// Nuage de fumée : des bouffées rondes fondues en une seule forme, qui sortent de la cheminée et grossissent en montant (x, y, rayon)
+const FUMEE = [[30, 1.5, 3.2], [32, -3, 4], [36.5, -6.5, 4.8], [41.5, -8.5, 4.2], [37, -11.5, 4], [43.5, -13, 3]];
+const NEON = {
+  refuge: ['#ff3550', MAISON + ' ' + CHEMINEE, true],
+  cabane: ['#ffa31a', MAISON, false],
+  eau:    ['#3fd8ff', 'M22 6 C22 6 11 19 11 27 a11 11 0 0 0 22 0 C33 19 22 6 22 6 Z M17 28 a5 5 0 0 0 5 5'],
+  lac:    ['#2f5bff', 'M6 12 q4 -4 8 0 t8 0 t8 0 t8 0 M6 20 q4 -4 8 0 t8 0 t8 0 t8 0 M6 28 q4 -4 8 0 t8 0 t8 0 t8 0 M6 36 q4 -4 8 0 t8 0 t8 0 t8 0'],
+  cascade: ['#35f0d0', 'M10 9 L34 9 M34 9 L34 13 M17 13 L17 31 M22 13 L22 34 M27 13 L27 31 M8 39 q3.5 -4 7 0 t7 0 t7 0 t7 0']
+};
+function pictoNeon(couleur, trace, fumee, t = 0) {   // t : moment de l'animation de la fumée, de 0 à 1 (boucle)
+  // Pas de trait blanc : un trait clair, et c'est le halo coloré large et doux autour qui fait la lumière
+  const T = 100, k = 60 / 44, c = document.createElement('canvas'); c.width = c.height = T;
+  const g = c.getContext('2d'), p = new Path2D(trace);
+  const CLAIRS = { '#ff3550': '#ff8c9c', '#ffa31a': '#ffcf7a', '#3fd8ff': '#a8eeff', '#2f5bff': '#c2d0ff', '#35f0d0': '#c4fff3' }, clair = CLAIRS[couleur] ?? couleur;
+  const maison = trace.startsWith(MAISON);
+  g.translate(T / 2 - 22 * k, T / 2 - (maison ? 18 : 22) * k); g.scale(k, k);   // maisons un peu plus bas que le centre : place pour la fumée
+  g.lineCap = g.lineJoin = 'round';
+  g.shadowColor = 'rgba(8,16,30,.6)'; g.shadowBlur = 8; g.strokeStyle = 'rgba(8,16,30,.4)'; g.lineWidth = 5.5; g.stroke(p);   // lisible sur la neige
+  if (fumee) { g.shadowColor = couleur; g.shadowBlur = 18; g.fillStyle = couleur; g.globalAlpha = 0.8; g.fill(new Path2D(MURS)); g.globalAlpha = 1; }   // gardé : maison pleine
+  g.shadowColor = couleur; g.shadowBlur = 18; g.strokeStyle = couleur; g.lineWidth = 3.6; g.stroke(p); g.stroke(p);
+  g.shadowBlur = 6; g.strokeStyle = clair; g.lineWidth = 3; g.stroke(p);
+  if (fumee) {
+    // Chaque bouffée se balance un peu de côté et gonfle doucement, décalée des autres : la fumée ondule sans s'envoler
+    const f = new Path2D();
+    FUMEE.forEach(([x, y, r], i) => {
+      const a = 2 * Math.PI * (t + i * 0.17);
+      x += Math.sin(a) * 1.2 * (1 + i * 0.25); y += Math.cos(a) * 0.4; r *= 1 + 0.07 * Math.sin(a + i);
+      f.moveTo(x + r, y); f.arc(x, y, r, 0, 2 * Math.PI);
+    });
+    // Pas un blanc pur : un blanc légèrement grisé, plus ombré vers le bas, pour aller avec le néon
+    const teinte = g.createLinearGradient(0, -17, 0, 5); teinte.addColorStop(0, '#f1f2f5'); teinte.addColorStop(1, '#d9dce2');
+    g.shadowColor = 'rgba(70,75,85,.85)'; g.shadowBlur = 7; g.fillStyle = teinte; g.fill(f);   // ombre grisée autour du nuage
+    g.shadowBlur = 0; g.fill(f);
+  }
+  return g.getImageData(0, 0, T, T);
+}
 map.once('style.load', () => {
-  // Icônes des refuges dessinées ici (pas de fichier image) : maison rose, pleine ou vide
-  for (const [nom, plein] of [['refuge', true], ['cabane', false]]) {
-    const c = document.createElement('canvas'); c.width = c.height = 44; const g = c.getContext('2d');
-    g.beginPath(); g.moveTo(22, 4); g.lineTo(40, 20); g.lineTo(35, 20); g.lineTo(35, 40); g.lineTo(9, 40); g.lineTo(9, 20); g.lineTo(4, 20); g.closePath();
-    g.lineJoin = 'round'; g.lineWidth = 6; g.strokeStyle = '#fff'; g.stroke();
-    g.fillStyle = plein ? '#c8287f' : '#fff'; g.fill(); g.lineWidth = 3.5; g.strokeStyle = '#c8287f'; g.stroke();
-    g.fillStyle = plein ? '#fff' : '#c8287f'; g.fillRect(18, 28, 8, 12);
-    map.addImage(nom, g.getImageData(0, 0, 44, 44), { pixelRatio: 2 });
+  // Pictos néon des refuges dessinés ici (pas de fichier image)
+  for (const [nom, [couleur, trace, plein]] of Object.entries(NEON)) if (reduit || nom !== 'refuge') map.addImage(nom, pictoNeon(couleur, trace, plein), { pixelRatio: 2 });
+  // Fumée qui bouge : boucle de 3 s en 90 images, icône animée de MapLibre.
+  // render() n'est appelé que quand des refuges sont à l'écran ; il redemande une image à chaque frame, pour que ce soit fluide.
+  // Rien si l'utilisateur préfère moins d'animations.
+  if (!reduit) {
+    const [couleur, trace] = NEON.refuge, N = 90, DUREE = 3000, images = [];
+    const image = n => images[n] ??= pictoNeon(couleur, trace, true, n / N).data;   // calculée la première fois qu'on en a besoin, puis gardée
+    map.addImage('refuge', {
+      width: 100, height: 100, data: new Uint8Array(image(0)), vue: 0,
+      render() {
+        map.triggerRepaint();
+        const n = Math.floor(performance.now() / DUREE * N) % N;
+        if (n === this.vue) return false;
+        this.vue = n; this.data.set(image(n)); return true;
+      }
+    }, { pixelRatio: 2 });
   }
   styleCharge = true;
   appliquerSaison();
 });
-$('voir-refuges').onchange = appliquerSaison;
+$('voir-refuges').onchange = $('voir-eau').onchange = $('voir-lacs').onchange = $('voir-cascades').onchange = appliquerSaison;
 // Choix du fond de carte (bouton « couches » en haut à droite)
 $('couches').onclick = () => { const o = $('fonds').hidden; $('fonds').hidden = !o; $('couches').setAttribute('aria-expanded', o); };
-document.querySelectorAll('[data-fond]').forEach(b => b.onclick = () => { fondCarte = b.dataset.fond; appliquerSaison(); $('fonds').hidden = true; $('couches').setAttribute('aria-expanded', false); });
+// La carte IGN est une carte d'été : la choisir repasse automatiquement en été
+document.querySelectorAll('[data-fond]').forEach(b => b.onclick = () => {
+  fondCarte = b.dataset.fond;
+  if (fondCarte === 'ign' && saison !== 'ete') { saison = 'ete'; if ($('panneau').classList.contains('ouvert')) { afficherVoies($('nom').textContent); montrerTrace(null); } }
+  appliquerSaison(); $('fonds').hidden = true; $('couches').setAttribute('aria-expanded', false); });
 addEventListener('click', e => { if (!$('fonds').hidden && !e.target.closest('#fonds, #couches')) { $('fonds').hidden = true; $('couches').setAttribute('aria-expanded', false); } });
 
 // ——— Flocons : seulement l'hiver, apparaissent en fondu quand on s'approche ———
@@ -406,6 +517,87 @@ function vol(cible) {
 }
 function finVol() { volEnCours++; map.setCenterClampedToGround(true); }
 for (const ev of ['mousedown', 'touchstart', 'wheel']) map.getCanvasContainer().addEventListener(ev, () => { if (!map.getCenterClampedToGround()) finVol(); }, { passive: true });
+// ——— Curseur de zoom ———
+const curseur = $('curseur-zoom');
+const remplissage = () => curseur.style.setProperty('--p', (curseur.value - curseur.min) / (curseur.max - curseur.min) * 100 + '%');
+curseur.value = map.getZoom(); remplissage();
+map.on('zoom', () => { if (document.activeElement !== curseur) curseur.value = map.getZoom(); remplissage(); });
+curseur.oninput = () => { if (!map.getCenterClampedToGround()) finVol(); map.jumpTo({ zoom: +curseur.value }); remplissage(); };
+curseur.onchange = () => curseur.blur();
+
+// ——— Ouverture cinématique (≈ 11 s) ———
+// 1) La caméra part d'entre la Croix de Cassini et les Grandes Buffes, longe la station des 2 Alpes vers le sud
+//    et s'arrête devant la Grande Roche de la Muzelle.
+// 2) Elle remonte jusqu'en haut et se pose sur la vue du chargement : à plat, vue du dessus, le mode 3D restant activé.
+// Étapes du 1) : temps (s), position de la caméra [lon, lat, altitude m], point regardé [lon, lat, altitude m].
+// MapLibre ne sait pas regarder vers le haut (inclinaison max 85°) : si besoin, le point regardé est abaissé pour rester à 82° au plus.
+const OUVERTURE = [
+  [0,   [6.1245, 45.0790, 2650], [6.1240, 45.0450, 2050]],
+  [2.3, [6.1150, 45.0400, 2550], [6.1150, 45.0000, 2000]],
+  [4.6, [6.1080, 44.9950, 2900], [6.1061, 44.9307, 2600]],
+  [7,   [6.1072, 44.9570, 3550], [6.1061, 44.9307, 3250]]
+];
+const REMONTEE = 4;   // durée du 2), en secondes
+const ZOOM_ARRIVEE = DEPART.zoom - 1;   // vue d'arrivée un peu plus large que celle du chargement : en 3D le relief paraît plus proche
+const douceur = x => x < .5 ? 2 * x * x : 1 - (-2 * x + 2) ** 2 / 2;   // démarre et finit en douceur
+function ouverture() {
+  if (reduit) return;
+  const id = ++volEnCours, fin = OUVERTURE.at(-1)[0];
+  vue3d(true, false);
+  map.setCenterClampedToGround(false);
+  // Catmull-Rom : la caméra passe par chaque étape sans s'y arrêter
+  const cr = (a, b, c, d, u) => 0.5 * (2 * b + (c - a) * u + (2 * a - 5 * b + 4 * c - d) * u * u + (3 * b - a - 3 * c + d) * u ** 3);
+  const position = (t, k) => {
+    let i = 0; while (i < OUVERTURE.length - 2 && t > OUVERTURE[i + 1][0]) i++;
+    const P = j => OUVERTURE[Math.max(0, Math.min(OUVERTURE.length - 1, j))][k];
+    const u = Math.min(1, (t - OUVERTURE[i][0]) / (OUVERTURE[i + 1][0] - OUVERTURE[i][0]));
+    return [0, 1, 2].map(c => cr(P(i - 1)[c], P(i)[c], P(i + 1)[c], P(i + 2)[c], u));
+  };
+  const placer = t => {
+    const cam = position(t, 1), vise = position(t, 2);
+    const sol = map.queryTerrainElevation(cam.slice(0, 2)) ?? 0;   // ne jamais passer sous la montagne
+    const alt = Math.max(cam[2] * EXAG, sol + 250);
+    const plat = new maplibregl.LngLat(cam[0], cam[1]).distanceTo(new maplibregl.LngLat(vise[0], vise[1]));
+    const haut = Math.min(vise[2] * EXAG, alt - Math.tan(8 * Math.PI / 180) * plat);
+    map.jumpTo(map.calculateCameraOptionsFromTo(cam.slice(0, 2), alt, vise.slice(0, 2), haut));
+  };
+  // 2) De la Muzelle à la vue du chargement : la caméra se redresse jusqu'à regarder droit vers le bas en reculant (on « remonte »),
+  //    le nord revient en haut en tournant par le plus court. Le relief 3D reste activé.
+  const remonter = () => {
+    const d = { c: map.getCenter().toArray(), z: map.getZoom(), p: map.getPitch(), b: map.getBearing(), e: map.getCenterElevation() };
+    const f = { c: DEPART.center, z: ZOOM_ARRIVEE, p: 0, b: 0 };
+    const db = ((f.b - d.b + 540) % 360) - 180;
+    const t0 = performance.now();
+    (function image(now) {
+      if (id !== volEnCours) return;
+      const u = Math.min((now - t0) / 1000 / REMONTEE, 1), k = douceur(u), m = (a, b) => a + (b - a) * k;
+      map.jumpTo({ center: [m(d.c[0], f.c[0]), m(d.c[1], f.c[1])], zoom: m(d.z, f.z), pitch: m(d.p, f.p), bearing: d.b + db * k });
+      // Altitude du sol sous la vue d'arrivée : redemandée à chaque image, car son relief se charge pendant le vol
+      map.setCenterElevation(m(d.e, map.queryTerrainElevation(f.c) ?? d.e));
+      if (u < 1) return requestAnimationFrame(image);
+      finVol();
+      map.jumpTo({ center: f.c, zoom: f.z, pitch: 0, bearing: 0 });   // exactement la vue du chargement
+    })(t0);
+  };
+  placer(0);
+  // On laisse le relief du point de départ se charger (2,5 s au plus) avant de décoller
+  let parti = false;
+  const partir = () => {
+    if (parti || id !== volEnCours) return; parti = true;
+    const t0 = performance.now();
+    (function image(now) {
+      if (id !== volEnCours) return;
+      const x = Math.min((now - t0) / 1000 / fin, 1);
+      placer(douceur(x) * fin);
+      if (x < 1) requestAnimationFrame(image); else remonter();
+    })(t0);
+  };
+  map.once('idle', partir); setTimeout(partir, 2500);
+}
+if (styleCharge) ouverture(); else map.once('style.load', ouverture);   // sans attendre toutes les tuiles
+// Une touche du clavier arrête aussi l'ouverture
+addEventListener('keydown', () => { if (!map.getCenterClampedToGround()) finVol(); });
+
 map.on('click', 'refuges', e => {
   const p = e.features[0].properties, d = document.createElement('div');
   d.append(Object.assign(document.createElement('h3'), { textContent: p.nom }),
@@ -414,12 +606,36 @@ map.on('click', 'refuges', e => {
   new maplibregl.Popup({ offset: 14, maxWidth: '240px' }).setLngLat(e.features[0].geometry.coordinates).setDOMContent(d).addTo(map);
   e.originalEvent.refuge = true;
 });
+map.on('click', 'cascades', e => {
+  if (e.originalEvent.refuge) return;
+  const p = e.features[0].properties, d = document.createElement('div');
+  d.append(Object.assign(document.createElement('h3'), { textContent: p.nom || 'Cascade' }),
+           Object.assign(document.createElement('p'), { textContent: p.detail ? 'Cascade · ' + p.detail : 'Cascade' }));
+  new maplibregl.Popup({ offset: 12, maxWidth: '240px' }).setLngLat(e.features[0].geometry.coordinates).setDOMContent(d).addTo(map);
+  e.originalEvent.refuge = true;
+});
+map.on('click', 'lacs', e => {
+  if (e.originalEvent.refuge) return;
+  const p = e.features[0].properties, d = document.createElement('div');
+  d.append(Object.assign(document.createElement('h3'), { textContent: p.nom || 'Lac' }),
+           Object.assign(document.createElement('p'), { textContent: p.detail ? 'Lac · ' + p.detail : 'Lac' }));
+  new maplibregl.Popup({ offset: 12, maxWidth: '240px' }).setLngLat(e.features[0].geometry.coordinates).setDOMContent(d).addTo(map);
+  e.originalEvent.refuge = true;
+});
+map.on('click', 'eau', e => {
+  if (e.originalEvent.refuge) return;
+  const p = e.features[0].properties, d = document.createElement('div');
+  d.append(Object.assign(document.createElement('h3'), { textContent: p.nom || 'Point d’eau' }),
+           Object.assign(document.createElement('p'), { textContent: p.detail || 'Point d’eau' }));
+  new maplibregl.Popup({ offset: 12, maxWidth: '240px' }).setLngLat(e.features[0].geometry.coordinates).setDOMContent(d).addTo(map);
+  e.originalEvent.refuge = true;
+});
 map.on('click', e => {
   if (e.originalEvent.refuge) return;
   const b = 10, t = map.queryRenderedFeatures([[e.point.x - b, e.point.y - b], [e.point.x + b, e.point.y + b]], { layers: ['etiquettes', 'points'] });
   if (t.length) choisir(SOMMETS.features.find(f => f.properties.nom === t[0].properties.nom));
 });
-for (const l of ['etiquettes', 'points', 'refuges']) {
+for (const l of ['etiquettes', 'points', 'refuges', 'eau', 'lacs', 'cascades']) {
   map.on('mouseenter', l, () => map.getCanvas().style.cursor = 'pointer');
   map.on('mouseleave', l, () => map.getCanvas().style.cursor = '');
 }

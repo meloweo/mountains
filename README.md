@@ -1,6 +1,6 @@
 # Les 2 Alpes — carte des sommets
 
-Carte interactive des 2 Alpes : vue 2D/3D, photo aérienne en été ou enneigée en hiver, sommets cliquables avec photo et description Wikipédia, itinéraires, refuges et sentiers.
+Carte interactive des 2 Alpes : survol en 3D à l'ouverture, vue 2D/3D, photo aérienne en été ou enneigée en hiver, sommets cliquables avec photo et description Wikipédia, itinéraires, et pictos néon pour les refuges, points d'eau, lacs et cascades.
 
 ## Lancer
 
@@ -20,6 +20,7 @@ Puis ouvrir http://localhost:8000/.
 | `alpes-donnees.js` | Sommets (OpenStreetMap) |
 | `itineraires.js` | Itinéraires (Camptocamp) |
 | `refuges.js` | Refuges et cabanes (Refuges.info) |
+| `lieux.js` | Points d'eau, lacs, cascades et grottes (OpenStreetMap) |
 | `sentiers.js` | Sentiers (OpenStreetMap), visibles sur le fond IGN |
 | `photos-sommets.js`, `photos-sommets/` | Vraies photos des sommets, vérifiées : Wikimedia Commons (liées) et Camptocamp (copiées ici), avec auteur et licence |
 | `tuiles-hiver/` | Tuiles d'hiver : la station en détail (zooms 14-15), la région autour (zooms 10-13), les Alpes jusqu'à ~150 km pour l'horizon (zooms 8-10) |
